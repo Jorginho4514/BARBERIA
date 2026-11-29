@@ -29,6 +29,7 @@
  --bg:#FAF8F5; --card:#FFFFFF; --sel:#FFF4D1; --input:#FFFFFF;
  --line:#E6E2DB; --line2:#D3CEC4; --lineoff:#EFECE6;
  --text:#1E1E1E; --soft:#333333; --dim:#374151; --off:#6B7280;
+ 
  --gold:#D4AF37; --gold-text:#7A5C09; --gold-soft:rgba(176,138,20,.75);
  --on-gold:#1A1A1A; --on-gold-soft:rgba(26,26,26,.8);
  --danger:#B42318; --danger-line:rgba(180,35,24,.55)}
@@ -100,7 +101,15 @@ const money=n=>'$'+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
 const wk=s=>{const d=parse(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return key(d)};
 const price=id=>(SERV.find(s=>s.id===id)||{p:0}).p;
 const sname=id=>(SERV.find(s=>s.id===id)||{n:''}).n;
-function workDays(){const out=[],t=new Date();for(let i=0;i<21&&out.length<6;i++){const d=new Date(t);d.setDate(t.getDate()+i);if([4,5,6].includes(d.getDay()))out.push(key(d))}return out}
+/* ---- Días de atención ----
+   Por defecto: jueves(4), viernes(5) y sábado(6) abiertos; domingo(0), lunes(1), martes(2) y miércoles(3) cerrados.
+   El barbero puede abrir/cerrar cualquier día desde el panel; se guarda un registro especial en Supabase
+   (hora 'DIA_ABIERTO' / estado 'abierto'  ó  hora 'DIA_CERRADO' / estado 'cerrado'). */
+const OPEN_DEFAULT=[4,5,6],DAYS_AHEAD=21,MK_OPEN='DIA_ABIERTO',MK_CLOSED='DIA_CERRADO';
+const isMarker=b=>b.hora===MK_OPEN||b.hora===MK_CLOSED;
+function workDays(){const out=[],t=new Date();for(let i=0;i<DAYS_AHEAD;i++){const d=new Date(t);d.setDate(t.getDate()+i);out.push(key(d))}return out}
+const defaultOpen=d=>OPEN_DEFAULT.includes(parse(d).getDay());
+function isOpen(data,d){const m=data.filter(b=>b.fecha===d&&isMarker(b));if(!m.length)return defaultOpen(d);return m.reduce((a,b)=>(b.id>a.id?b:a)).hora===MK_OPEN}
 
 /* ---- Datos: Supabase si está configurado; si no, memoria local (modo prueba) ---- */
 const SB=CONFIG.SUPABASE_URL&&CONFIG.SUPABASE_KEY;
@@ -109,7 +118,7 @@ const api=u=>CONFIG.SUPABASE_URL+'/rest/v1/citas'+u;
 async function dbLoad(){const r=await fetch(api('?select=*'),{headers:H,cache:'no-store'});if(!r.ok)throw 0;return r.json()}
 async function dbAdd(b){const r=await fetch(api(''),{method:'POST',headers:{...H,Prefer:'return=minimal'},body:JSON.stringify(b)});if(!r.ok)throw r.status}
 async function dbDel(id){await fetch(api('?id=eq.'+id),{method:'DELETE',headers:H})}
-function seed(){const d=workDays();return[
+function seed(){const d=workDays().filter(defaultOpen);return[
  {id:1,fecha:d[0],hora:'10:00',servicio:'barba',nombre:'Carlos Gómez',telefono:'3001112233',estado:'reservada'},
  {id:2,fecha:d[0],hora:'11:00',servicio:'corte',nombre:'Andrés Ruiz',telefono:'3104445566',estado:'reservada'},
  {id:3,fecha:d[1],hora:'15:00',servicio:'cejas',nombre:'Mateo Parra',telefono:'3169998877',estado:'reservada'},
@@ -117,32 +126,59 @@ function seed(){const d=workDays();return[
 function load(){try{const r=localStorage.getItem('barber-v2');if(r)return JSON.parse(r)}catch(e){}return seed()}
 function save(n){try{localStorage.setItem('barber-v2',JSON.stringify(n))}catch(e){}}
 
+/* ---- WhatsApp (panel del barbero): wa.me + 57 + 10 dígitos; si el cliente ya escribió el 57, se quita ---- */
+const waNum=p=>{let d=String(p||'').replace(/\D/g,'');if(d.length>10&&d.startsWith('57'))d=d.slice(2);return d.slice(-10)};
+const waLink=b=>'https://wa.me/57'+waNum(b.telefono)+'?text='+encodeURIComponent('Hola '+b.nombre+', te escribo de Barbería Jorge Sánchez sobre tu cita de '+label(b.fecha)+' a las '+fmtH(b.hora));
+const cnt=n=>n+(n===1?' turno':' turnos');
+
+/* ---- Guardar en calendario (.ics, zona America/Bogota, 1 hora, alarma 60 min antes) ---- */
+function downloadICS(b){
+ const p=n=>String(n).padStart(2,'0'),h=parseInt(b.hora),[y,m,d]=b.fecha.split('-');
+ const st=y+m+d+'T'+p(h)+'0000',en=y+m+d+'T'+p(h+1)+'0000',now=new Date();
+ const stamp=now.getUTCFullYear()+p(now.getUTCMonth()+1)+p(now.getUTCDate())+'T'+p(now.getUTCHours())+p(now.getUTCMinutes())+p(now.getUTCSeconds())+'Z';
+ const esc=s=>String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+ const fold=l=>l.match(/[\s\S]{1,60}/g).join('\r\n ');
+ const titulo='Cita - Barbería Jorge Sánchez';
+ const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Barberia Jorge Sanchez//Reservas//ES','CALSCALE:GREGORIAN','METHOD:PUBLISH',
+  'BEGIN:VTIMEZONE','TZID:America/Bogota','BEGIN:STANDARD','DTSTART:19700101T000000','TZOFFSETFROM:-0500','TZOFFSETTO:-0500','TZNAME:-05','END:STANDARD','END:VTIMEZONE',
+  'BEGIN:VEVENT','UID:'+st+'-'+Date.now()+'@barberia-jorge-sanchez','DTSTAMP:'+stamp,
+  'DTSTART;TZID=America/Bogota:'+st,'DTEND;TZID=America/Bogota:'+en,
+  'SUMMARY:'+esc(titulo),'DESCRIPTION:'+esc('Servicio: '+sname(b.servicio)+' ('+money(price(b.servicio))+')'),
+  'BEGIN:VALARM','TRIGGER:-PT60M','ACTION:DISPLAY','DESCRIPTION:'+esc(titulo),'END:VALARM',
+  'END:VEVENT','END:VCALENDAR'];
+ const blob=new Blob([L.map(fold).join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='cita-barberia.ics';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),4000)}
+
 /* ---- Notificación push (ntfy.sh) ---- */
 async function notify(b){try{await fetch('https://ntfy.sh/'+CONFIG.NTFY_TOPIC,{method:'POST',keepalive:true,
  headers:{Title:'Nueva Cita - Barberia Jorge Sanchez',Priority:'high'},
  body:'Cliente: '+b.nombre+'\nServicio: '+sname(b.servicio)+'\nDia: '+label(b.fecha)+'\nHora: '+fmtH(b.hora)+'\nTelefono: '+b.telefono})}catch(e){}}
 
-function Days({days,day,setDay,data=[]}){
+function Days({days,day,setDay,data=[],showClosed=false}){
  const now=new Date(),today=key(now);
  const libres=d=>HRS.filter(t=>!data.some(b=>b.fecha===d&&b.hora===t)&&!(d===today&&parseInt(t)<=now.getHours())).length;
  return html`<div class="flex gap-2 overflow-x-auto pb-1">${days.map(d=>{
-  const dt=parse(d),mes=MESES[dt.getMonth()],n=libres(d);
-  return html`<button key=${d} onClick=${()=>setDay(d)}
-   class=${'shrink-0 rounded-xl border px-4 py-2 text-center capitalize '+(d===day?'bd-gold bg-gold tx-ongold font-bold':'bd-line bg-card')}>
+  const dt=parse(d),mes=MESES[dt.getMonth()],open=isOpen(data,d),n=libres(d);
+  return html`<button key=${d} disabled=${!open&&!showClosed} onClick=${()=>setDay(d)}
+   class=${'shrink-0 rounded-xl border px-4 py-2 text-center capitalize '+(d===day?'bd-gold bg-gold tx-ongold font-bold':open?'bd-line bg-card':'bd-off tx-off')}>
    <div>${label(d).split(',')[0].slice(0,3)} ${dt.getDate()} ${mes}</div>
-   <div class=${'text-xs font-normal '+(d===day?'tx-ongold-soft':'tx-dim')}>${n} ${n===1?'libre':'libres'}</div>
+   <div class=${'text-xs font-normal '+(d===day?'tx-ongold-soft':'tx-dim')}>${open?n+' '+(n===1?'libre':'libres'):'Cerrado'}</div>
   </button>`})}</div>`}
 
 function Client({data,add,refresh}){
  const days=workDays();
- const [day,setDay]=useState(days[0]),[svc,setSvc]=useState(''),[time,setTime]=useState(''),[name,setName]=useState(''),[phone,setPhone]=useState(''),[done,setDone]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+ const [day,setDay]=useState(days.find(defaultOpen)||days[0]),[svc,setSvc]=useState(''),[time,setTime]=useState(''),[name,setName]=useState(''),[phone,setPhone]=useState(''),[done,setDone]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
  const now=new Date(),today=key(now);
+ useEffect(()=>{if(!isOpen(data,day)){const f=days.find(d=>isOpen(data,d));if(f&&f!==day){setDay(f);setTime('')}}},[data]);
+ const dayOpen=isOpen(data,day);
  const taken=t=>data.some(b=>b.fecha===day&&b.hora===t);
  const past=t=>day===today&&parseInt(t)<=now.getHours();
- const ok=svc&&time&&name.trim().length>1&&phone.replace(/\D/g,'').length>=7;
+ const ok=dayOpen&&svc&&time&&name.trim().length>1&&phone.replace(/\D/g,'').length>=7;
  const confirmar=async()=>{setBusy(true);setErr('');
   const b={fecha:day,hora:time,servicio:svc,nombre:name.trim(),telefono:phone.trim(),estado:'reservada'};
-  try{await add(b);await notify(b);setDone(b)}catch(e){setErr('Esa hora acaba de ser tomada. Elige otra.');setTime('');refresh()}
+  try{await add(b);setDone(b)}catch(e){setErr('Esa hora acaba de ser tomada. Elige otra.');setTime('');refresh()}
   setBusy(false)};
  if(done){
   return html`<div class=${card+' mt-6 text-center'}>
@@ -151,6 +187,7 @@ function Client({data,add,refresh}){
   <p class="mt-3 text-lg">${done.nombre}</p>
   <p class="capitalize tx-soft">${label(done.fecha)} · ${fmtH(done.hora)}</p>
   <p class="tx-soft">${sname(done.servicio)} · ${money(price(done.servicio))}</p>
+  <button class=${btnGold+' mt-4'} onClick=${()=>downloadICS(done)}>📅 Guardar en mi calendario</button>
   <button class="mt-3 w-full py-2 tx-dim" onClick=${()=>{setDone(null);setSvc('');setTime('');setName('');setPhone('')}}>Reservar otro turno</button></div>`}
  const step=t=>html`<h3 class=${'mb-2 mt-6 text-lg font-bold '+GOLD}>${t}</h3>`;
  return html`<div>
@@ -160,8 +197,8 @@ function Client({data,add,refresh}){
    class=${'flex items-center justify-between gap-3 rounded-xl border p-4 text-left '+(svc===s.id?'bd-gold bg-sel':'bd-line bg-card')}>
    <span>${s.i} ${s.n}</span><span class=${'shrink-0 font-bold '+GOLD}>${money(s.p)}</span></button>`)}</div>
   ${step('Elige la hora')}
-  <div class="grid grid-cols-2 gap-2">${HRS.map(t=>{const off=taken(t)||past(t);return html`<button key=${t} disabled=${off} onClick=${()=>setTime(t)}
-   class=${'rounded-xl border py-3 '+(off?'bd-off tx-off line-through':time===t?'bd-gold bg-gold font-bold tx-ongold':'bd-line bg-card')}>${fmtH(t)}</button>`})}</div>
+  ${!dayOpen?html`<p class="rounded-xl border bd-line bg-card p-3 tx-dim">Este día no hay atención. Elige otro día.</p>`:html`<div class="grid grid-cols-2 gap-2">${HRS.map(t=>{const off=taken(t)||past(t);return html`<button key=${t} disabled=${off} onClick=${()=>setTime(t)}
+   class=${'rounded-xl border py-3 '+(off?'bd-off tx-off line-through':time===t?'bd-gold bg-gold font-bold tx-ongold':'bd-line bg-card')}>${fmtH(t)}</button>`})}</div>`}
   ${step('Tus datos')}
   <input value=${name} onInput=${e=>setName(e.target.value)} placeholder="Tu nombre" class="mb-2 w-full rounded-xl border bd-line bg-card p-3 outline-none focus-gold"/>
   <input value=${phone} onInput=${e=>setPhone(e.target.value)} type="tel" inputmode="tel" placeholder="Tu teléfono" class="w-full rounded-xl border bd-line bg-card p-3 outline-none focus-gold"/>
@@ -170,9 +207,9 @@ function Client({data,add,refresh}){
  </div>`;
 }
 
-function Barber({data,add,del}){
+function Barber({data,add,del,setDayOpen}){
  const [auth,setAuth]=useState(false),[pin,setPin]=useState(''),[err,setErr]=useState(false);
- const days=workDays(),[day,setDay]=useState(days[0]);
+ const days=workDays(),[day,setDay]=useState(days.find(defaultOpen)||days[0]),[sbusy,setSbusy]=useState(false),[serr,setSerr]=useState('');
  if(!auth)return html`<div class=${card+' mt-6 text-center'}>
   <div class="text-4xl">🔒</div><h2 class=${'mt-2 text-xl '+GOLD}>Acceso del barbero</h2>
   <input type="password" inputmode="numeric" maxlength="6" value=${pin} onInput=${e=>{setPin(e.target.value);setErr(false)}} placeholder="PIN"
@@ -180,25 +217,39 @@ function Barber({data,add,del}){
   ${err&&html`<p class="mt-2 tx-danger">PIN incorrecto</p>`}
   <button class=${btnGold+' mt-4'} onClick=${()=>pin===CONFIG.PIN?setAuth(true):setErr(true)}>Entrar</button></div>`;
  const res=data.filter(b=>b.estado==='reservada');
- const dayTot=res.filter(b=>b.fecha===day).reduce((a,b)=>a+price(b.servicio),0);
- const weekTot=res.filter(b=>wk(b.fecha)===wk(day)).reduce((a,b)=>a+price(b.servicio),0);
- const monthTot=res.filter(b=>b.fecha.slice(0,7)===day.slice(0,7)).reduce((a,b)=>a+price(b.servicio),0);
+ const sum=l=>l.reduce((a,b)=>a+price(b.servicio),0);
+ const dayRes=res.filter(b=>b.fecha===day),dayTot=sum(dayRes);
+ const weekRes=res.filter(b=>wk(b.fecha)===wk(day)),weekTot=sum(weekRes);
+ const monthRes=res.filter(b=>b.fecha.slice(0,7)===day.slice(0,7)),monthTot=sum(monthRes);
  const find=t=>data.find(b=>b.fecha===day&&b.hora===t);
+ const open=isOpen(data,day),hasRes=res.some(b=>b.fecha===day);
+ const toggle=async()=>{
+  if(open&&hasRes&&!window.confirm('Este día ya tiene turnos reservados. ¿Cerrarlo de todas formas? Los turnos existentes no se cancelan.'))return;
+  setSbusy(true);setSerr('');
+  try{await setDayOpen(day,!open)}catch(e){setSerr('No se pudo guardar el cambio. Revisa la conexión e intenta de nuevo.')}
+  setSbusy(false)};
  return html`<div class="mt-4">
   <div class="grid grid-cols-3 gap-2">
-   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Este día</div><div class=${'text-lg font-bold '+GOLD}>${money(dayTot)}</div></div>
-   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Esta semana</div><div class=${'text-lg font-bold '+GOLD}>${money(weekTot)}</div></div>
-   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Este mes</div><div class=${'text-lg font-bold '+GOLD}>${money(monthTot)}</div></div>
+   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Este día</div><div class=${'text-lg font-bold '+GOLD}>${money(dayTot)}</div><div class="text-xs tx-dim">${cnt(dayRes.length)}</div></div>
+   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Esta semana</div><div class=${'text-lg font-bold '+GOLD}>${money(weekTot)}</div><div class="text-xs tx-dim">${cnt(weekRes.length)}</div></div>
+   <div class=${card+' text-center !px-2'}><div class="text-sm tx-dim">Este mes</div><div class=${'text-lg font-bold '+GOLD}>${money(monthTot)}</div><div class="text-xs tx-dim">${cnt(monthRes.length)}</div></div>
   </div>
-  <div class="mt-4"><${Days} days=${days} day=${day} setDay=${setDay} data=${data}/></div>
-  <div class="mt-3 grid gap-2">${HRS.map(t=>{const b=find(t),r=b&&b.estado==='reservada';return html`<div key=${t} class=${'flex items-center gap-3 rounded-xl border p-3 '+(r?'bd-gold-soft bg-sel':'bd-line bg-card')}>
+  <div class="mt-4"><${Days} days=${days} day=${day} setDay=${setDay} data=${data} showClosed=${true}/></div>
+  <div class="mt-3">
+   <div class=${'flex items-center justify-between gap-3 rounded-xl border p-3 '+(open?'bd-line bg-card':'bd-danger bg-card')}>
+    <div class="min-w-0"><div class="truncate font-bold capitalize">${label(day)}</div><div class=${'text-sm '+(open?'tx-gold':'tx-danger')}>${open?'Día abierto':'Día cerrado'}</div></div>
+    <button disabled=${sbusy} onClick=${toggle} class=${'shrink-0 rounded-xl px-4 py-3 font-bold active:scale-95 disabled:opacity-40 '+(open?'border bd-danger tx-danger bg-card':'bg-gold tx-ongold')}>${sbusy?'Guardando…':open?'Cerrar este día':'Abrir este día'}</button>
+   </div>
+   ${serr&&html`<p class="mt-2 text-sm tx-danger">${serr}</p>`}
+  </div>
+  ${!open&&!hasRes?html`<p class="mt-3 text-center text-sm tx-dim">Este día está cerrado para los clientes. Toca «Abrir este día» para habilitar los turnos.</p>`:html`<div class="mt-3 grid gap-2">${HRS.map(t=>{const b=find(t),r=b&&b.estado==='reservada';return html`<div key=${t} class=${'flex items-center gap-3 rounded-xl border p-3 '+(r?'bd-gold-soft bg-sel':'bd-line bg-card')}>
    <div class=${'w-20 text-sm font-bold '+GOLD}>${fmtH(t)}</div>
    <div class="min-w-0 flex-1">${!b?html`<span class="tx-dim">Libre</span>`:!r?html`<span class="tx-dim">⛔ Bloqueado</span>`:
-    html`<div class="truncate font-bold">${b.nombre}</div><div class="truncate text-sm tx-dim">${sname(b.servicio)} · ${money(price(b.servicio))}</div><a class="text-sm tx-gold" href=${'tel:'+b.telefono}>${b.telefono}</a>`}</div>
+    html`<div class="truncate font-bold">${b.nombre}</div><div class="truncate text-sm tx-dim">${sname(b.servicio)} · ${money(price(b.servicio))}</div><div class="flex flex-wrap items-center gap-2"><a class="text-sm tx-gold" href=${'tel:'+b.telefono}>${b.telefono}</a><a href=${waLink(b)} target="_blank" rel="noopener noreferrer" class="rounded-lg border bd-line2 px-2 py-1 text-xs tx-soft">💬 WhatsApp</a></div>`}</div>
    ${!b&&html`<button onClick=${()=>add({fecha:day,hora:t,servicio:'',nombre:'',telefono:'',estado:'bloqueado'}).catch(()=>{})} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Bloquear</button>`}
    ${b&&!r&&html`<button onClick=${()=>del(b.id)} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Liberar</button>`}
    ${r&&html`<button onClick=${()=>window.confirm('¿Cancelar el turno de '+b.nombre+'?')&&del(b.id)} class="rounded-lg border bd-danger px-3 py-2 text-sm tx-danger">Cancelar</button>`}
-  </div>`})}</div>
+  </div>`})}</div>`}
   <button class="mt-4 w-full py-2 text-sm tx-dim" onClick=${()=>setAuth(false)}>Cerrar sesión</button>
  </div>`;
 }
@@ -214,14 +265,23 @@ function App(){
  const del=async id=>{
   if(SB){await dbDel(id);await refresh();return}
   const n=data.filter(x=>x.id!==id);setData(n);save(n)};
+ /* Abrir/cerrar un día: reemplaza el registro especial de ese día (DIA_ABIERTO / DIA_CERRADO) */
+ const setDayOpen=async(fecha,abierto)=>{
+  const rec={fecha,hora:abierto?MK_OPEN:MK_CLOSED,servicio:'',nombre:'',telefono:'',estado:abierto?'abierto':'cerrado'};
+  const old=data.filter(b=>b.fecha===fecha&&isMarker(b));
+  if(SB){
+   try{for(const o of old)await dbDel(o.id);await dbAdd(rec)}
+   finally{await refresh()}
+   return}
+  const n=[...data.filter(x=>!old.includes(x)),{...rec,id:Date.now()}];setData(n);save(n)};
  return html`<div class="mx-auto max-w-md px-4 pb-10 pt-4">
   <img src=${LOGO} alt="Barbería Jorge Sánchez" class="mx-auto w-full max-w-xs rounded-2xl"/>
-  <p class="mt-3 text-center text-sm tx-dim">Atendemos jueves, viernes y sábado de 9:00 a. m. a 7:00 p. m.</p>
+  <p class="mt-3 text-center text-sm tx-dim">Horario de 9:00 a. m. a 7:00 p. m. en los días habilitados (normalmente jueves, viernes y sábado).</p>
   <div class="mt-4 grid grid-cols-2 rounded-xl border bd-line bg-card p-1">
    ${[['client','Reservar turno'],['barber','Barbero']].map(([k,n])=>html`<button key=${k} onClick=${()=>setView(k)}
     class=${'rounded-lg py-2 '+(view===k?'bg-gold font-bold tx-ongold':'tx-soft')}>${n}</button>`)}
   </div>
-  ${view==='client'?html`<${Client} data=${data} add=${add} refresh=${refresh}/>`:html`<${Barber} data=${data} add=${add} del=${del}/>`}
+  ${view==='client'?html`<${Client} data=${data} add=${add} refresh=${refresh}/>`:html`<${Barber} data=${data} add=${add} del=${del} setDayOpen=${setDayOpen}/>`}
   ${!SB&&html`<p class="mt-8 text-center text-xs tx-dim">Modo de prueba: los turnos se guardan solo en este dispositivo.</p>`}
  </div>`;
 }
