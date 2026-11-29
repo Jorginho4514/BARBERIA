@@ -117,7 +117,7 @@ const H={apikey:CONFIG.SUPABASE_KEY,Authorization:'Bearer '+CONFIG.SUPABASE_KEY,
 const api=u=>CONFIG.SUPABASE_URL+'/rest/v1/citas'+u;
 async function dbLoad(){const r=await fetch(api('?select=*'),{headers:H,cache:'no-store'});if(!r.ok)throw 0;return r.json()}
 async function dbAdd(b){const r=await fetch(api(''),{method:'POST',headers:{...H,Prefer:'return=minimal'},body:JSON.stringify(b)});if(!r.ok)throw r.status}
-async function dbDel(id){await fetch(api('?id=eq.'+id),{method:'DELETE',headers:H})}
+async function dbDel(id){const r=await fetch(api('?id=eq.'+id),{method:'DELETE',headers:H});if(!r.ok)throw r.status}
 function seed(){const d=workDays().filter(defaultOpen);return[
  {id:1,fecha:d[0],hora:'10:00',servicio:'barba',nombre:'Carlos Gómez',telefono:'3001112233',estado:'reservada'},
  {id:2,fecha:d[0],hora:'11:00',servicio:'corte',nombre:'Andrés Ruiz',telefono:'3104445566',estado:'reservada'},
@@ -155,6 +155,9 @@ function downloadICS(b){
 async function notify(b){try{await fetch('https://ntfy.sh/'+CONFIG.NTFY_TOPIC,{method:'POST',keepalive:true,
  headers:{Title:'Nueva Cita - Barberia Jorge Sanchez',Priority:'high'},
  body:'Cliente: '+b.nombre+'\nServicio: '+sname(b.servicio)+'\nDia: '+label(b.fecha)+'\nHora: '+fmtH(b.hora)+'\nTelefono: '+b.telefono})}catch(e){}}
+async function ntfy(title,body,priority){try{await fetch('https://ntfy.sh/'+CONFIG.NTFY_TOPIC,{method:'POST',keepalive:true,headers:{Title:title,Priority:priority||'default'},body})}catch(e){}}
+const notifyCancel=b=>ntfy('Cita CANCELADA - Barberia Jorge Sanchez','Cliente: '+b.nombre+'\nServicio: '+sname(b.servicio)+'\nDia: '+label(b.fecha)+'\nHora: '+fmtH(b.hora)+'\nTelefono: '+b.telefono,'high');
+const notifyDay=(fecha,abierto)=>ntfy('Dia '+(abierto?'ABIERTO':'CERRADO')+' - Barberia Jorge Sanchez',label(fecha)+(abierto?': ahora se pueden reservar turnos.':': ya no se reciben reservas.'),'default');
 
 function Days({days,day,setDay,data=[],showClosed=false}){
  const now=new Date(),today=key(now);
@@ -178,7 +181,15 @@ function Client({data,add,refresh}){
  const ok=dayOpen&&svc&&time&&name.trim().length>1&&phone.replace(/\D/g,'').length>=7;
  const confirmar=async()=>{setBusy(true);setErr('');
   const b={fecha:day,hora:time,servicio:svc,nombre:name.trim(),telefono:phone.trim(),estado:'reservada'};
-  try{await add(b);setDone(b)}catch(e){setErr('Esa hora acaba de ser tomada. Elige otra.');setTime('');refresh()}
+  try{
+   if(SB){const fresh=await dbLoad();
+    if(!isOpen(fresh,day)){setErr('Este día ya no tiene atención. Elige otro día.');setTime('');refresh();setBusy(false);return}
+    if(fresh.some(x=>x.fecha===day&&x.hora===time))throw 409}
+   await add(b);notify(b);setDone(b)
+  }catch(e){
+   if(e===409){setErr('Esa hora acaba de ser tomada. Elige otra.');setTime('')}
+   else setErr('No se pudo reservar. Revisa tu conexión e intenta de nuevo.');
+   refresh()}
   setBusy(false)};
  if(done){
   return html`<div class=${card+' mt-6 text-center'}>
@@ -246,9 +257,9 @@ function Barber({data,add,del,setDayOpen}){
    <div class=${'w-20 text-sm font-bold '+GOLD}>${fmtH(t)}</div>
    <div class="min-w-0 flex-1">${!b?html`<span class="tx-dim">Libre</span>`:!r?html`<span class="tx-dim">⛔ Bloqueado</span>`:
     html`<div class="truncate font-bold">${b.nombre}</div><div class="truncate text-sm tx-dim">${sname(b.servicio)} · ${money(price(b.servicio))}</div><div class="flex flex-wrap items-center gap-2"><a class="text-sm tx-gold" href=${'tel:'+b.telefono}>${b.telefono}</a><a href=${waLink(b)} target="_blank" rel="noopener noreferrer" class="rounded-lg border bd-line2 px-2 py-1 text-xs tx-soft">💬 WhatsApp</a></div>`}</div>
-   ${!b&&html`<button onClick=${()=>add({fecha:day,hora:t,servicio:'',nombre:'',telefono:'',estado:'bloqueado'}).catch(()=>{})} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Bloquear</button>`}
-   ${b&&!r&&html`<button onClick=${()=>del(b.id)} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Liberar</button>`}
-   ${r&&html`<button onClick=${()=>window.confirm('¿Cancelar el turno de '+b.nombre+'?')&&del(b.id)} class="rounded-lg border bd-danger px-3 py-2 text-sm tx-danger">Cancelar</button>`}
+   ${!b&&html`<button onClick=${()=>add({fecha:day,hora:t,servicio:'',nombre:'',telefono:'',estado:'bloqueado'}).catch(()=>window.alert('No se pudo bloquear la hora. Intenta de nuevo.'))} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Bloquear</button>`}
+   ${b&&!r&&html`<button onClick=${()=>del(b.id).catch(()=>window.alert('No se pudo liberar la hora. Intenta de nuevo.'))} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Liberar</button>`}
+   ${r&&html`<button onClick=${()=>window.confirm('¿Cancelar el turno de '+b.nombre+'?')&&Promise.resolve(del(b.id)).then(()=>notifyCancel(b)).catch(()=>window.alert('No se pudo cancelar el turno. Revisa la conexión e intenta de nuevo.'))} class="rounded-lg border bd-danger px-3 py-2 text-sm tx-danger">Cancelar</button>`}
   </div>`})}</div>`}
   <button class="mt-4 w-full py-2 text-sm tx-dim" onClick=${()=>setAuth(false)}>Cerrar sesión</button>
  </div>`;
@@ -257,7 +268,7 @@ function Barber({data,add,del,setDayOpen}){
 function App(){
  const [data,setData]=useState(()=>SB?[]:load()),[view,setView]=useState('client');
  const refresh=()=>{if(SB)dbLoad().then(setData).catch(()=>{})};
- useEffect(()=>{refresh();if(!SB)return;const t=setInterval(refresh,8000);return()=>clearInterval(t)},[]);
+ useEffect(()=>{refresh();if(!SB)return;const t=setInterval(refresh,8000),v=()=>{if(!document.hidden)refresh()};document.addEventListener('visibilitychange',v);return()=>{clearInterval(t);document.removeEventListener('visibilitychange',v)}},[]);
  const add=async b=>{
   if(SB){await dbAdd(b);await refresh();return}
   if(data.some(x=>x.fecha===b.fecha&&x.hora===b.hora))throw 409;
@@ -272,8 +283,8 @@ function App(){
   if(SB){
    try{for(const o of old)await dbDel(o.id);await dbAdd(rec)}
    finally{await refresh()}
-   return}
-  const n=[...data.filter(x=>!old.includes(x)),{...rec,id:Date.now()}];setData(n);save(n)};
+   notifyDay(fecha,abierto);return}
+  const n=[...data.filter(x=>!old.includes(x)),{...rec,id:Date.now()}];setData(n);save(n);notifyDay(fecha,abierto)};
  return html`<div class="mx-auto max-w-md px-4 pb-10 pt-4">
   <img src=${LOGO} alt="Barbería Jorge Sánchez" class="mx-auto w-full max-w-xs rounded-2xl"/>
   <p class="mt-3 text-center text-sm tx-dim">Horario de 9:00 a. m. a 7:00 p. m. en los días habilitados (normalmente jueves, viernes y sábado).</p>
