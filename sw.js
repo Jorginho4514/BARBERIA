@@ -3,7 +3,7 @@
    Abre al instante desde el teléfono; mientras tanto baja la versión nueva para la próxima vez.
    IMPORTANTE: cada vez que subas un index.html nuevo, cambia el número de CACHE (v3 → v4 …).
    Así el teléfono detecta la actualización y la página se recarga sola con la versión nueva. */
-const CACHE = 'barberia-v3';
+const CACHE = 'barberia-v4';
 const ASSETS = ['./', 'index.html', 'manifest.json', 'icon-192.png'];
 
 self.addEventListener('install', e => {
