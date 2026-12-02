@@ -134,7 +134,13 @@ if(CONFIG.SUPABASE_URL&&CONFIG.SUPABASE_KEY&&!__hasS){try{var __c=new AbortContr
 setTimeout(function(){if(window.__booted)return;var m=[];
  if(!window.tailwind)m.push('Tailwind');if(!window.React)m.push('React');if(!window.ReactDOM)m.push('ReactDOM');if(!window.htm)m.push('htm');
  var el=document.getElementById('sh-msg');if(!el)return;
- el.innerHTML='Está tardando más de lo normal en cargar'+(m.length?' (falta: '+m.join(', ')+')':'')+'. <button class="sh-retry" onclick="location.reload()">Reintentar</button>';el.style.display='block'},7000);
+ el.innerHTML='Está tardando más de lo normal en cargar'+(m.length?' (falta: '+m.join(', ')+')':'')+'. <button class="sh-retry" onclick="__repair()">Reparar y reintentar</button>';el.style.display='block'},7000);
+/* Reparar: quita service workers y cachés guardados en este navegador y recarga con la versión nueva */
+window.__repair=function(){var go=function(){location.reload()};
+ try{var p=[];
+  if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations)p.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}));
+  if(window.caches&&caches.keys)p.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
+  Promise.all(p).then(go,go);setTimeout(go,3000)}catch(e){go()}};
 </script>
 <script>
 /* ===== App ===== */

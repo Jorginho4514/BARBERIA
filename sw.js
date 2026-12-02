@@ -5,7 +5,7 @@
      no depende de que el navegador las conserve ni de volver a conectarse a los CDNs tras horas inactiva.
    • Supabase, ntfy y cualquier otro origen: siempre directo a la red (datos en vivo, nunca en caché).
    IMPORTANTE: cada vez que subas un index.html nuevo, cambia CACHE (v5 → v6 …) para que los teléfonos se actualicen. */
-const CACHE = 'barberia-v6';
+const CACHE = 'barberia-v7';
 const CDN_CACHE = 'barberia-cdn-v1';   // librerías con versión fija; solo cámbialo si cambias de versión alguna librería
 
 const ASSETS = ['./', 'index.html', 'manifest.json', 'icon-192.png'];
