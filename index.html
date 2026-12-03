@@ -126,7 +126,7 @@ if(CONFIG.SUPABASE_URL&&CONFIG.SUPABASE_KEY&&!__hasS){try{var __c=new AbortContr
 /* Calendario de días en la pantalla inicial (sin esperar a React) */
 (function(){try{var el=document.getElementById('sh-days');if(!el)return;
  var D=['dom','lun','mar','mié','jue','vie','sáb'],M=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],now=new Date(),h='',sel=false;
- for(var i=0;i<21;i++){var d=new Date(now);d.setDate(now.getDate()+i);var open=[4,5,6].indexOf(d.getDay())>-1,c='sh-day'+(open?'':' off');
+ for(var i=0;i<30;i++){var d=new Date(now);d.setDate(now.getDate()+i);var open=[4,5,6].indexOf(d.getDay())>-1,c='sh-day'+(open?'':' off');
   if(open&&!sel){sel=true;c+=' sel'}
   h+='<div class="'+c+'">'+D[d.getDay()]+' '+d.getDate()+' '+M[d.getMonth()]+'<small>…</small></div>'}
  el.innerHTML=h}catch(e){}})();
@@ -171,7 +171,7 @@ const sname=id=>(SERV.find(s=>s.id===id)||{n:''}).n;
    Por defecto: jueves(4), viernes(5) y sábado(6) abiertos; domingo(0), lunes(1), martes(2) y miércoles(3) cerrados.
    El barbero puede abrir/cerrar cualquier día desde el panel; se guarda un registro especial en Supabase
    (hora 'DIA_ABIERTO' / estado 'abierto'  ó  hora 'DIA_CERRADO' / estado 'cerrado'). */
-const OPEN_DEFAULT=[4,5,6],DAYS_AHEAD=21,MK_OPEN='DIA_ABIERTO',MK_CLOSED='DIA_CERRADO';
+const OPEN_DEFAULT=[4,5,6],DAYS_AHEAD=30,MK_OPEN='DIA_ABIERTO',MK_CLOSED='DIA_CERRADO';
 const isMarker=b=>b.hora===MK_OPEN||b.hora===MK_CLOSED;
 function workDays(){const out=[],t=new Date();for(let i=0;i<DAYS_AHEAD;i++){const d=new Date(t);d.setDate(t.getDate()+i);out.push(key(d))}return out}
 const defaultOpen=d=>OPEN_DEFAULT.includes(parse(d).getDay());
