@@ -106,7 +106,7 @@ input::placeholder{color:var(--dim);opacity:1}
 <p id="sh-msg" class="sh-note" style="display:none"></p>
 <div class="sh-tabs"><span class="on">Reservar turno</span><span>Barbero</span></div>
 <h3 class="sh-h">Elige el día</h3><div class="sh-days" id="sh-days"></div>
-<h3 class="sh-h">Elige el servicio</h3><div class="sh-grid"><div class="sh-svc"><span>✂️ Corte de Cabello</span><b>$20.000</b></div><div class="sh-svc"><span>🧔 Corte de Cabello + Barba</span><b>$23.000</b></div><div class="sh-svc"><span>👑 Corte de Cabello + Barba + Cejas</span><b>$25.000</b></div><div class="sh-svc"><span>👦 Corte Infantil</span><b>$20.000</b></div></div>
+<h3 class="sh-h">Elige el servicio</h3><div class="sh-grid"><div class="sh-svc"><span>✂️ Corte de Cabello</span><b>$20.000</b></div><div class="sh-svc"><span>🧔 Corte de Cabello + Barba</span><b>$25.000</b></div><div class="sh-svc"><span>👑 Corte de Cabello + Barba + Cejas</span><b>$27.000</b></div><div class="sh-svc"><span>👦 Corte Infantil</span><b>$20.000</b></div></div>
 <h3 class="sh-h">Elige la hora</h3><div class="sh-hrs sh-pulse"><span>9:00 a. m.</span><span>10:00 a. m.</span><span>11:00 a. m.</span><span>12:00 p. m.</span><span>1:00 p. m.</span><span>2:00 p. m.</span><span>3:00 p. m.</span><span>4:00 p. m.</span><span>5:00 p. m.</span><span>6:00 p. m.</span></div>
 </div></div>
 <script>
@@ -151,8 +151,8 @@ const html=htm.bind(React.createElement);
 const LOGO=(document.getElementById('sh-logo')||{}).src||'';
 const SERV=[
  {id:'corte',n:'Corte de Cabello',p:20000,i:'✂️'},
- {id:'barba',n:'Corte de Cabello + Barba',p:23000,i:'🧔'},
- {id:'cejas',n:'Corte de Cabello + Barba + Cejas',p:25000,i:'👑'},
+ {id:'barba',n:'Corte de Cabello + Barba',p:25000,i:'🧔'},
+ {id:'cejas',n:'Corte de Cabello + Barba + Cejas',p:27000,i:'👑'},
  {id:'infantil',n:'Corte Infantil',p:20000,i:'👦'}];
 const HRS=[9,10,11,12,13,14,15,16,17,18].map(h=>h+':00');
 const fmtH=t=>{const h=parseInt(t);return ((h+11)%12+1)+':00 '+(h>=12?'p. m.':'a. m.')};
