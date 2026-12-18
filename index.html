@@ -171,6 +171,7 @@ const sname=id=>(SERV.find(s=>s.id===id)||{n:''}).n;
    Por defecto: jueves(4), viernes(5) y sábado(6) abiertos; domingo(0), lunes(1), martes(2) y miércoles(3) cerrados.
    El barbero puede abrir/cerrar cualquier día desde el panel; se guarda un registro especial en Supabase
    (hora 'DIA_ABIERTO' / estado 'abierto'  ó  hora 'DIA_CERRADO' / estado 'cerrado'). */
+const APP_VERSION='v13'; /* debe coincidir con CACHE de sw.js (barberia-v13): cámbiala junto con él en cada actualización */
 const OPEN_DEFAULT=[4,5,6],DAYS_AHEAD=30,MK_OPEN='DIA_ABIERTO',MK_CLOSED='DIA_CERRADO';
 const isMarker=b=>b.hora===MK_OPEN||b.hora===MK_CLOSED;
 /* Un bloqueo puede estar guardado como estado 'bloqueado' (actual) o como nombre 'BLOQUEADO' (versiones antiguas): ninguno cuenta como turno ni suma en contabilidad */
@@ -398,6 +399,7 @@ function App(){
   </div>
   ${view==='client'?html`<${Client} data=${data} add=${add} refresh=${refresh} loaded=${st==='ok'} st=${st} retry=${retry}/>`:html`<${Barber} data=${data} add=${add} del=${del} setDayOpen=${setDayOpen} loaded=${st==='ok'} st=${st} retry=${retry} authed=${authed} onLogin=${onLogin} onLogout=${onLogout}/>`}
   ${!SB&&html`<p class="mt-8 text-center text-xs tx-dim">Modo de prueba: los turnos se guardan solo en este dispositivo.</p>`}
+  <p class="mt-6 text-center text-xs tx-dim">Versión ${APP_VERSION}</p>
  </div>`;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);

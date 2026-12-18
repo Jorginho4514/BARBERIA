@@ -4,8 +4,9 @@
    • Librerías externas (React, htm, Tailwind, fuentes): se guardan en su propio caché, así la app
      no depende de que el navegador las conserve ni de volver a conectarse a los CDNs tras horas inactiva.
    • Supabase, ntfy y cualquier otro origen: siempre directo a la red (datos en vivo, nunca en caché).
-   IMPORTANTE: cada vez que subas un index.html nuevo, cambia CACHE (v5 → v6 …) para que los teléfonos se actualicen. */
-const CACHE = 'barberia-v12';
+   IMPORTANTE: cada vez que subas un index.html nuevo, cambia CACHE (v13 → v14 …) para que los teléfonos se actualicen,
+   y cambia también APP_VERSION en index.html (es la etiqueta "Versión …" que se ve al final de la app). */
+const CACHE = 'barberia-v13';
 const CDN_CACHE = 'barberia-cdn-v1';   // librerías con versión fija; solo cámbialo si cambias de versión alguna librería
 
 const ASSETS = ['./', 'index.html', 'manifest.json', 'icon-192.png'];
@@ -72,11 +73,13 @@ self.addEventListener('fetch', e => {
     if (CDN_HOSTS.includes(url.hostname)) e.respondWith(cdnResponse(e, req, url));
     return; // Supabase, ntfy y demás: siempre directo a la red
   }
+  if (url.pathname.endsWith('/sw.js')) return; // el propio sw.js siempre se ve tal cual, directo de la red
 
   /* Página y archivos propios: Stale-While-Revalidate */
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const isNav = req.mode === 'navigate';
+    /* Solo la página principal usa la copia de index.html como respaldo (no otras direcciones) */
+    const isNav = req.mode === 'navigate' && (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'));
     const cached = (await cache.match(req, { ignoreSearch: true })) ||
                    (isNav ? await cache.match('index.html') : null);
 
