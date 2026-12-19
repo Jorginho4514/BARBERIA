@@ -4,9 +4,9 @@
    • Librerías externas (React, htm, Tailwind, fuentes): se guardan en su propio caché, así la app
      no depende de que el navegador las conserve ni de volver a conectarse a los CDNs tras horas inactiva.
    • Supabase, ntfy y cualquier otro origen: siempre directo a la red (datos en vivo, nunca en caché).
-   IMPORTANTE: cada vez que subas un index.html nuevo, cambia CACHE (v13 → v14 …) para que los teléfonos se actualicen,
+   IMPORTANTE: cada vez que subas un index.html nuevo, cambia CACHE (v14 → v15 …) para que los teléfonos se actualicen,
    y cambia también APP_VERSION en index.html (es la etiqueta "Versión …" que se ve al final de la app). */
-const CACHE = 'barberia-v13';
+const CACHE = 'barberia-v14';
 const CDN_CACHE = 'barberia-cdn-v1';   // librerías con versión fija; solo cámbialo si cambias de versión alguna librería
 
 const ASSETS = ['./', 'index.html', 'manifest.json', 'icon-192.png'];

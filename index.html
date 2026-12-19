@@ -171,7 +171,7 @@ const sname=id=>(SERV.find(s=>s.id===id)||{n:''}).n;
    Por defecto: jueves(4), viernes(5) y sábado(6) abiertos; domingo(0), lunes(1), martes(2) y miércoles(3) cerrados.
    El barbero puede abrir/cerrar cualquier día desde el panel; se guarda un registro especial en Supabase
    (hora 'DIA_ABIERTO' / estado 'abierto'  ó  hora 'DIA_CERRADO' / estado 'cerrado'). */
-const APP_VERSION='v13'; /* debe coincidir con CACHE de sw.js (barberia-v13): cámbiala junto con él en cada actualización */
+const APP_VERSION='v14'; /* debe coincidir con CACHE de sw.js (barberia-v14): cámbiala junto con él en cada actualización */
 const OPEN_DEFAULT=[4,5,6],DAYS_AHEAD=30,MK_OPEN='DIA_ABIERTO',MK_CLOSED='DIA_CERRADO';
 const isMarker=b=>b.hora===MK_OPEN||b.hora===MK_CLOSED;
 /* Un bloqueo puede estar guardado como estado 'bloqueado' (actual) o como nombre 'BLOQUEADO' (versiones antiguas): ninguno cuenta como turno ni suma en contabilidad */
@@ -249,6 +249,17 @@ async function ntfy(title,message,priority){
  try{const r=await fetch('https://ntfy.sh/',{method:'POST',keepalive:true,body:JSON.stringify({topic,title,message,priority:prio})});if(r.ok)return}catch(e){}
  try{await fetch('https://ntfy.sh/'+encodeURIComponent(topic)+'/publish?'+new URLSearchParams({title,message,priority:String(prio)}),{mode:'no-cors',keepalive:true})}catch(e){}}
 const notify=b=>ntfy('Nueva Cita - Barberia Jorge Sanchez','Cliente: '+b.nombre+'\nServicio: '+sname(b.servicio)+'\nDia: '+label(b.fecha)+'\nHora: '+fmtH(b.hora)+'\nTelefono: '+b.telefono,'high');
+/* Prueba de aviso (botón del panel Barbero): dice en pantalla si el aviso salió o qué lo impidió */
+async function ntfyTest(){
+ const topic=CONFIG.NTFY_TOPIC,title='Prueba de aviso - Barberia Jorge Sanchez',message='Si ves esto, los avisos de la pagina funcionan.';
+ try{
+  const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic,title,message,priority:3})});
+  return r.ok?{ok:true,msg:'✅ ntfy recibió el aviso (código '+r.status+'). Debe llegar a tu celular en unos segundos.'}
+              :{ok:false,msg:'❌ ntfy rechazó el aviso (código '+r.status+').'}
+ }catch(e){
+  try{await fetch('https://ntfy.sh/'+encodeURIComponent(topic)+'/publish?'+new URLSearchParams({title,message}),{mode:'no-cors'});
+   return{ok:null,msg:'⚠️ El envío normal fue bloqueado y se intentó por otra vía. Mira si llegó a tu celular.'}}
+  catch(e2){return{ok:false,msg:'❌ Este navegador no pudo conectarse con ntfy.sh (lo bloquea una extensión, el navegador o la red).'}}}}
 const notifyCancel=b=>ntfy('Cita CANCELADA - Barberia Jorge Sanchez','Cliente: '+b.nombre+'\nServicio: '+sname(b.servicio)+'\nDia: '+label(b.fecha)+'\nHora: '+fmtH(b.hora)+'\nTelefono: '+b.telefono,'high');
 const notifyDay=(fecha,abierto)=>ntfy('Dia '+(abierto?'ABIERTO':'CERRADO')+' - Barberia Jorge Sanchez',label(fecha)+(abierto?': ahora se pueden reservar turnos.':': ya no se reciben reservas.'),'default');
 
@@ -315,7 +326,8 @@ function Client({data,add,refresh,loaded,st,retry}){
 }
 
 function Barber({data,add,del,setDayOpen,loaded,st,retry,authed,onLogin,onLogout}){
- const [email,setEmail]=useState(''),[pw,setPw]=useState(''),[lerr,setLerr]=useState(''),[lbusy,setLbusy]=useState(false);
+ const [email,setEmail]=useState(''),[pw,setPw]=useState(''),[lerr,setLerr]=useState(''),[lbusy,setLbusy]=useState(false),[tbusy,setTbusy]=useState(false),[tmsg,setTmsg]=useState(null);
+ const probar=async()=>{setTbusy(true);setTmsg(null);setTmsg(await ntfyTest());setTbusy(false)};
  const days=workDays(),[day,setDay]=useState(days.find(defaultOpen)||days[0]),[sbusy,setSbusy]=useState(false),[serr,setSerr]=useState('');
  const go=async()=>{if(lbusy||!email||!pw)return;setLbusy(true);setLerr('');
   try{await onLogin(email,pw);setPw('')}catch(e){setLerr(e===400||e===401?'Correo o contraseña incorrectos.':'No se pudo iniciar sesión. Revisa tu conexión.')}
@@ -363,6 +375,10 @@ function Barber({data,add,del,setDayOpen,loaded,st,retry,authed,onLogin,onLogout
    ${b&&!r&&html`<button onClick=${()=>del(b.id).catch(()=>window.alert('No se pudo liberar la hora. Intenta de nuevo.'))} class="rounded-lg border bd-line2 px-3 py-2 text-sm">Liberar</button>`}
    ${r&&html`<button onClick=${()=>window.confirm('¿Cancelar el turno de '+b.nombre+'?')&&Promise.resolve(del(b.id)).then(()=>notifyCancel(b)).catch(()=>window.alert('No se pudo cancelar el turno. Revisa la conexión e intenta de nuevo.'))} class="rounded-lg border bd-danger px-3 py-2 text-sm tx-danger">Cancelar</button>`}
   </div>`})}</div>`}
+  <div class="mt-6 text-center">
+   <button disabled=${tbusy} onClick=${probar} class="rounded-xl border bd-line2 px-4 py-2 text-sm tx-soft disabled:opacity-40">${tbusy?'Enviando…':'🔔 Probar aviso'}</button>
+   ${tmsg&&html`<p class=${'mt-2 text-sm '+(tmsg.ok===false?'tx-danger':'tx-dim')}>${tmsg.msg}</p>`}
+  </div>
   <button class="mt-4 w-full py-2 text-sm tx-dim" onClick=${onLogout}>Cerrar sesión</button>
  </div>`;
 }
